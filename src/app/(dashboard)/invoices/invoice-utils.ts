@@ -75,7 +75,7 @@ export function computeInvoice(
 
 /** Formats a per-currency sum map, e.g. "$12,400.00 · £3,100.00". */
 export function moneyByCurrency(sums: Map<string, number>, emptyCurrency = "USD"): string {
-  const entries = [...sums.entries()].filter(([, v]) => v !== 0);
+  const entries = Array.from(sums.entries()).filter(([, v]) => v !== 0);
   if (entries.length === 0) return money(0, emptyCurrency);
   return entries.map(([currency, value]) => money(value, currency)).join(" · ");
 }

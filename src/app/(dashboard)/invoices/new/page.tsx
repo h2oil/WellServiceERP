@@ -63,7 +63,7 @@ export default async function NewInvoicePage({
     : [];
 
   // Distinct jobs across all approved tickets (for the optional job filter).
-  const jobOptions = [...new Map(tickets.map((t) => [t.job.id, t.job])).values()];
+  const jobOptions = Array.from(new Map(tickets.map((t) => [t.job.id, t.job])).values());
   const jobFilter = searchParams.jobId ?? "";
   const visibleTickets = jobFilter ? tickets.filter((t) => t.job.id === jobFilter) : tickets;
 
@@ -175,7 +175,7 @@ export default async function NewInvoicePage({
               <form action={generateInvoice} className="mt-4">
                 <input type="hidden" name="customerId" value={customer.id} />
                 <div className="space-y-5">
-                  {[...groups.values()].map(({ job, rows }) => (
+                  {Array.from(groups.values()).map(({ job, rows }) => (
                     <div key={job.id}>
                       <div className="mb-2 flex items-center gap-2">
                         <p className="text-sm font-semibold text-ink-700">

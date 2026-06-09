@@ -37,7 +37,7 @@ export default async function RevenueReportPage() {
   // ---- Monthly chart: last 12 months by issueDate, one series per currency ----
   const chartStart = startOfMonth(subMonths(now, 11));
   const inWindow = enriched.filter((x) => x.inv.issueDate && x.inv.issueDate >= chartStart);
-  const currencies = [...new Set(inWindow.map((x) => x.inv.currency))].sort();
+  const currencies = Array.from(new Set(inWindow.map((x) => x.inv.currency))).sort();
 
   const chartData: RevenueChartPoint[] = [];
   for (let i = 11; i >= 0; i--) {
@@ -76,7 +76,7 @@ export default async function RevenueReportPage() {
     row.outstanding = round2(row.outstanding + x.outstanding);
     byCustomer.set(key, row);
   }
-  const customerRows = [...byCustomer.values()].sort(
+  const customerRows = Array.from(byCustomer.values()).sort(
     (a, b) => a.customer.localeCompare(b.customer) || a.currency.localeCompare(b.currency)
   );
 
@@ -93,7 +93,7 @@ export default async function RevenueReportPage() {
     row.total = round2(row.total + x.total);
     byService.set(key, row);
   }
-  const serviceRows = [...byService.values()].sort(
+  const serviceRows = Array.from(byService.values()).sort(
     (a, b) => b.total - a.total || a.serviceType.localeCompare(b.serviceType)
   );
 

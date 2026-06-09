@@ -53,7 +53,7 @@ export async function generateInvoice(formData: FormData) {
   }
 
   const number = await nextNumber("invoice");
-  const jobIds = [...new Set(tickets.map((t) => t.jobId))];
+  const jobIds = Array.from(new Set(tickets.map((t) => t.jobId)));
   const singleJob = jobIds.length === 1 ? tickets[0].job : null;
 
   let sortOrder = 0;
@@ -381,9 +381,9 @@ export async function deleteDraftInvoice(formData: FormData) {
   });
   if (invoice.status !== "DRAFT") throw new Error("Only draft invoices can be deleted.");
 
-  const ticketIds = [
-    ...new Set(invoice.lines.map((l) => l.ticketId).filter((t): t is string => !!t)),
-  ];
+  const ticketIds = Array.from(
+    new Set(invoice.lines.map((l) => l.ticketId).filter((t): t is string => !!t))
+  );
 
   await prisma.$transaction(async (tx) => {
     // Deleting the invoice cascades its lines; release the source tickets first.
@@ -397,7 +397,7 @@ export async function deleteDraftInvoice(formData: FormData) {
         data: { status: "APPROVED" },
       });
       // Jobs flipped to INVOICED by generation now have approved tickets again.
-      const jobIds = [...new Set(tickets.map((t) => t.jobId))];
+      const jobIds = Array.from(new Set(tickets.map((t) => t.jobId)));
       await tx.job.updateMany({
         where: { id: { in: jobIds }, status: "INVOICED" },
         data: { status: "COMPLETED" },

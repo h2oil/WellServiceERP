@@ -30,7 +30,9 @@ export function addToCurrencyMap(map: Map<string, number>, currency: string, amo
 /** Render a per-currency map as "£12,000.00 + $8,400.00". */
 export function formatPerCurrency(map: Map<string, number>): string {
   if (map.size === 0) return money(0);
-  return [...map.entries()].map(([ccy, amt]) => money(amt, ccy)).join(" + ");
+  return Array.from(map.entries())
+    .map(([ccy, amt]) => money(amt, ccy))
+    .join(" + ");
 }
 
 /** Whole days between two dates (UTC-millisecond based, floored). */
