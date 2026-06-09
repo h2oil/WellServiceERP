@@ -1,0 +1,496 @@
+// H2Oil Well Services ERP — data model
+// SQLite for local development (no native enums — string fields constrained in
+// src/lib/constants.ts). Switch provider to postgresql for production.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Auth & users (NextAuth) — roles: ADMIN, MANAGER, DISPATCHER, FIELD_TECH,
+// FINANCE, VIEWER
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  role          String    @default("VIEWER")
+  jobTitle      String?
+  phone         String?
+  isActive      Boolean   @default(true)
+  passwordHash  String? // demo/credentials login only
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts          Account[]
+  sessions          Session[]
+  quotesCreated     Quote[]            @relation("QuoteCreatedBy")
+  quotesApproved    Quote[]            @relation("QuoteApprovedBy")
+  jobAssignments    JobAssignment[]
+  ticketsCreated    Ticket[]           @relation("TicketCreatedBy")
+  ticketsApproved   Ticket[]           @relation("TicketApprovedBy")
+  invoicesCreated   Invoice[]          @relation("InvoiceCreatedBy")
+  equipmentServices EquipmentService[]
+  activityLogs      ActivityLog[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------------------------------------------------------------------------
+// CRM — customers, contacts, wells
+// ---------------------------------------------------------------------------
+
+model Customer {
+  id               String   @id @default(cuid())
+  code             String   @unique // short code e.g. "AKER"
+  name             String
+  status           String   @default("ACTIVE") // ACTIVE | PROSPECT | INACTIVE
+  currency         String   @default("USD") // USD | GBP | EUR | RON
+  vatNumber        String?
+  taxTreatment     String   @default("STANDARD") // STANDARD | REVERSE_CHARGE | OUTSIDE_SCOPE | ZERO_RATED
+  taxRatePct       Float    @default(20) // default VAT/tax % applied to invoices
+  paymentTermsDays Int      @default(30)
+  billingAddress   String?
+  country          String?
+  website          String?
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  contacts   Contact[]
+  wells      Well[]
+  priceBooks PriceBook[]
+  quotes     Quote[]
+  jobs       Job[]
+  invoices   Invoice[]
+}
+
+model Contact {
+  id        String   @id @default(cuid())
+  customerId String
+  name      String
+  jobTitle  String?
+  email     String?
+  phone     String?
+  isPrimary Boolean  @default(false)
+  notes     String?
+  createdAt DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  quotes   Quote[]
+}
+
+model Well {
+  id         String   @id @default(cuid())
+  customerId String
+  name       String // e.g. "Catcher North CN-01"
+  field      String? // field / licence block
+  type       String   @default("ONSHORE") // ONSHORE | OFFSHORE
+  country    String?
+  status     String   @default("ACTIVE") // ACTIVE | SUSPENDED | ABANDONED
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  quotes   Quote[]
+  jobs     Job[]
+}
+
+// ---------------------------------------------------------------------------
+// Pricing — service/equipment catalog + price books (default & per-customer)
+// ---------------------------------------------------------------------------
+
+model CatalogItem {
+  id           String   @id @default(cuid())
+  code         String   @unique // e.g. "WT-SEP-10K"
+  name         String
+  description  String?
+  category     String // SERVICE | EQUIPMENT | PERSONNEL | CONSUMABLE | DISBURSEMENT
+  unit         String   @default("day") // day | hour | each | km | percent
+  defaultPrice Float    @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  priceBookItems PriceBookItem[]
+  quoteLines     QuoteLine[]
+  ticketLines    TicketLine[]
+}
+
+model PriceBook {
+  id            String    @id @default(cuid())
+  name          String
+  customerId    String? // null => global/default book
+  currency      String    @default("USD")
+  isDefault     Boolean   @default(false)
+  status        String    @default("ACTIVE") // ACTIVE | DRAFT | ARCHIVED
+  effectiveFrom DateTime?
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  customer Customer?       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  items    PriceBookItem[]
+  quotes   Quote[]
+}
+
+model PriceBookItem {
+  id            String  @id @default(cuid())
+  priceBookId   String
+  catalogItemId String
+  unitPrice     Float
+  discountPct   Float   @default(0)
+  notes         String?
+
+  priceBook   PriceBook   @relation(fields: [priceBookId], references: [id], onDelete: Cascade)
+  catalogItem CatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+
+  @@unique([priceBookId, catalogItemId])
+}
+
+// ---------------------------------------------------------------------------
+// Quotes
+// ---------------------------------------------------------------------------
+
+model Quote {
+  id           String    @id @default(cuid())
+  number       String    @unique // QT-2026-0001
+  revision     Int       @default(1)
+  customerId   String
+  contactId    String?
+  wellId       String?
+  priceBookId  String?
+  title        String
+  description  String?
+  serviceType  String? // see SERVICE_TYPES
+  status       String    @default("DRAFT") // DRAFT | SENT | APPROVED | REJECTED | EXPIRED | CONVERTED
+  currency     String    @default("USD")
+  taxRatePct   Float     @default(20)
+  validUntil   DateTime?
+  sentAt       DateTime?
+  decidedAt    DateTime?
+  notes        String?
+  createdById  String
+  approvedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  customer   Customer    @relation(fields: [customerId], references: [id])
+  contact    Contact?    @relation(fields: [contactId], references: [id])
+  well       Well?       @relation(fields: [wellId], references: [id])
+  priceBook  PriceBook?  @relation(fields: [priceBookId], references: [id])
+  createdBy  User        @relation("QuoteCreatedBy", fields: [createdById], references: [id])
+  approvedBy User?       @relation("QuoteApprovedBy", fields: [approvedById], references: [id])
+  lines      QuoteLine[]
+  jobs       Job[]
+}
+
+model QuoteLine {
+  id            String  @id @default(cuid())
+  quoteId       String
+  catalogItemId String?
+  section       String? // optional grouping, e.g. "Equipment", "Personnel"
+  description   String
+  quantity      Float   @default(1)
+  unit          String  @default("day")
+  unitPrice     Float   @default(0)
+  discountPct   Float   @default(0)
+  sortOrder     Int     @default(0)
+
+  quote       Quote        @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  catalogItem CatalogItem? @relation(fields: [catalogItemId], references: [id])
+}
+
+// ---------------------------------------------------------------------------
+// Dispatch — jobs, crew assignments, equipment assignments
+// ---------------------------------------------------------------------------
+
+model Job {
+  id             String    @id @default(cuid())
+  number         String    @unique // JOB-2026-0001
+  customerId     String
+  wellId         String?
+  quoteId        String?
+  title          String
+  serviceType    String // see SERVICE_TYPES
+  status         String    @default("PLANNED") // PLANNED | DISPATCHED | IN_PROGRESS | COMPLETED | INVOICED | CLOSED | CANCELLED
+  priority       String    @default("NORMAL") // LOW | NORMAL | HIGH | URGENT
+  scheduledStart DateTime?
+  scheduledEnd   DateTime?
+  actualStart    DateTime?
+  actualEnd      DateTime?
+  poNumber       String?
+  afeNumber     String?
+  costCenter     String?
+  location       String?
+  description    String?
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  customer    Customer        @relation(fields: [customerId], references: [id])
+  well        Well?           @relation(fields: [wellId], references: [id])
+  quote       Quote?          @relation(fields: [quoteId], references: [id])
+  assignments JobAssignment[]
+  equipment   JobEquipment[]
+  tickets     Ticket[]
+  invoices    Invoice[]
+}
+
+model JobAssignment {
+  id       String    @id @default(cuid())
+  jobId    String
+  userId   String
+  roleOnJob String   @default("Operator") // free text: Supervisor, Operator, Data Engineer...
+  fromDate DateTime?
+  toDate   DateTime?
+
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([jobId, userId])
+}
+
+model JobEquipment {
+  id          String    @id @default(cuid())
+  jobId       String
+  equipmentId String
+  fromDate    DateTime?
+  toDate      DateTime?
+  notes       String?
+
+  job       Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  equipment Equipment @relation(fields: [equipmentId], references: [id])
+
+  @@unique([jobId, equipmentId])
+}
+
+// ---------------------------------------------------------------------------
+// Field tickets + well test data capture
+// ---------------------------------------------------------------------------
+
+model Ticket {
+  id               String    @id @default(cuid())
+  number           String    @unique // FT-2026-0001
+  jobId            String
+  ticketDate       DateTime
+  status           String    @default("DRAFT") // DRAFT | SUBMITTED | APPROVED | REJECTED | INVOICED
+  workSummary      String?
+  customerRepName  String?
+  signedByName     String? // customer signatory (captured on site)
+  signatureDataUrl String? // base64 signature image
+  signedAt         DateTime?
+  rejectionReason  String?
+  notes            String?
+  createdById      String
+  approvedById     String?
+  approvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  job          Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  createdBy    User              @relation("TicketCreatedBy", fields: [createdById], references: [id])
+  approvedBy   User?             @relation("TicketApprovedBy", fields: [approvedById], references: [id])
+  lines        TicketLine[]
+  testReadings WellTestReading[]
+  invoiceLines InvoiceLine[]
+}
+
+model TicketLine {
+  id            String  @id @default(cuid())
+  ticketId      String
+  catalogItemId String?
+  description   String
+  quantity      Float   @default(1)
+  unit          String  @default("day")
+  unitPrice     Float   @default(0)
+  discountPct   Float   @default(0)
+  sortOrder     Int     @default(0)
+
+  ticket      Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  catalogItem CatalogItem? @relation(fields: [catalogItemId], references: [id])
+}
+
+// Periodic separator/wellhead readings recorded during a well test shift.
+model WellTestReading {
+  id           String   @id @default(cuid())
+  ticketId     String
+  recordedAt   DateTime
+  chokeSize    Float? // 1/64"
+  whp          Float? // wellhead pressure, psi
+  wht          Float? // wellhead temperature, degF
+  sepPressure  Float? // separator pressure, psi
+  sepTemp      Float? // separator temperature, degF
+  oilRate      Float? // bbl/d
+  gasRate      Float? // MMscf/d
+  waterRate    Float? // bbl/d
+  gor          Float? // scf/bbl
+  bsw          Float? // %
+  sandRate     Float? // g/s or lb/d
+  h2s          Float? // ppm
+  co2          Float? // %
+  notes        String?
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+}
+
+// ---------------------------------------------------------------------------
+// Invoicing
+// ---------------------------------------------------------------------------
+
+model Invoice {
+  id          String    @id @default(cuid())
+  number      String    @unique // INV-2026-0001
+  customerId  String
+  jobId       String?
+  status      String    @default("DRAFT") // DRAFT | ISSUED | PARTIALLY_PAID | PAID | OVERDUE | VOID
+  issueDate   DateTime?
+  dueDate     DateTime?
+  currency     String   @default("USD")
+  taxTreatment String   @default("STANDARD") // STANDARD | REVERSE_CHARGE | OUTSIDE_SCOPE | ZERO_RATED
+  taxRatePct   Float    @default(20)
+  poNumber     String?
+  afeNumber    String?
+  notes       String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  customer  Customer      @relation(fields: [customerId], references: [id])
+  job       Job?          @relation(fields: [jobId], references: [id])
+  createdBy User          @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
+  lines     InvoiceLine[]
+  payments  Payment[]
+}
+
+model InvoiceLine {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  ticketId    String? // provenance: which field ticket this line came from
+  description String
+  quantity    Float   @default(1)
+  unit        String  @default("day")
+  unitPrice   Float   @default(0)
+  discountPct Float   @default(0)
+  sortOrder   Int     @default(0)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  ticket  Ticket? @relation(fields: [ticketId], references: [id])
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  invoiceId String
+  paidAt    DateTime
+  amount    Float
+  method    String   @default("BANK_TRANSFER") // BANK_TRANSFER | CHEQUE | CARD | OTHER
+  reference String?
+  notes     String?
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+// ---------------------------------------------------------------------------
+// Equipment & equipment services (inspections, repairs, maintenance)
+// ---------------------------------------------------------------------------
+
+model Equipment {
+  id                  String    @id @default(cuid())
+  assetCode           String    @unique // e.g. "SEP-1440-01"
+  name                String
+  category            String // see EQUIPMENT_CATEGORIES
+  manufacturer        String?
+  serialNumber        String?
+  status              String    @default("AVAILABLE") // AVAILABLE | ON_JOB | MAINTENANCE | OUT_OF_SERVICE
+  baseLocation        String?
+  dayRate             Float? // internal reference day rate
+  pressureRating      String? // e.g. "10,000 psi"
+  certificationExpiry DateTime?
+  lastInspection      DateTime?
+  nextInspectionDue   DateTime?
+  notes               String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  jobAssignments JobEquipment[]
+  services       EquipmentService[]
+}
+
+model EquipmentService {
+  id            String    @id @default(cuid())
+  equipmentId   String
+  type          String // INSPECTION | REPAIR | MAINTENANCE | CERTIFICATION
+  status        String    @default("OPEN") // OPEN | IN_PROGRESS | COMPLETED | CANCELLED
+  title         String
+  description   String?
+  findings      String?
+  dueDate       DateTime?
+  completedDate DateTime?
+  cost          Float?
+  performedById String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  performedBy User?     @relation(fields: [performedById], references: [id])
+}
+
+// ---------------------------------------------------------------------------
+// Activity log (audit trail / dashboard feed)
+// ---------------------------------------------------------------------------
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  entityType String // Customer | Quote | Job | Ticket | Invoice | Equipment | ...
+  entityId   String
+  action     String // CREATED | UPDATED | STATUS_CHANGED | APPROVED | ...
+  detail     String?
+  userId     String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}

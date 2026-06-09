@@ -1,0 +1,43 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# env files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# database
+prisma/dev.db
+prisma/dev.db-journal
+*.sqlite
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# local notes / memory (never committed)
+CLAUDE.local.md
+*.local.md
