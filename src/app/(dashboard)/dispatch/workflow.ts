@@ -42,6 +42,9 @@ export const EQUIPMENT_STATUS = {
 /** Roles eligible for crew assignment on a job. */
 export const CREW_ROLES: readonly Role[] = [FIELD_TECH, DISPATCHER, MANAGER];
 
+/** Field technician role — always shown as a lane in the resources view. */
+export const FIELD_TECH_ROLE: Role = FIELD_TECH;
+
 /** Statuses in which schedule/references and crew/equipment may still change. */
 export const EDITABLE_JOB_STATUSES: readonly JobStatus[] = [
   PLANNED,
@@ -66,6 +69,17 @@ export const OPEN_JOB_STATUSES: readonly JobStatus[] = [
 
 export function isJobEditable(status: string): boolean {
   return (EDITABLE_JOB_STATUSES as readonly string[]).includes(status);
+}
+
+/**
+ * Statuses in which the phase plan is locked. Phases stay editable later than
+ * other job fields (through COMPLETED/INVOICED) so the plan can be tidied for
+ * forecasting, but never on closed or cancelled jobs.
+ */
+export const PHASE_LOCKED_JOB_STATUSES: readonly JobStatus[] = [CLOSED, CANCELLED];
+
+export function arePhasesEditable(status: string): boolean {
+  return !(PHASE_LOCKED_JOB_STATUSES as readonly string[]).includes(status);
 }
 
 // ---------------------------------------------------------------------------

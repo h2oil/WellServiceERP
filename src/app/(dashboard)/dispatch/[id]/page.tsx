@@ -1,28 +1,39 @@
 import clsx from "clsx";
+import { differenceInCalendarDays } from "date-fns";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ConfirmButton } from "@/components/confirm-button";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
-import { ROLE_LABELS, type Role } from "@/lib/constants";
+import {
+  PHASE_COLORS,
+  PHASE_FALLBACK_COLOR,
+  PHASE_TYPES,
+  ROLE_LABELS,
+  type Role,
+} from "@/lib/constants";
 import { prisma } from "@/lib/db";
 import { dateInputValue, fmtDate, fmtDateTime, money } from "@/lib/format";
 import { documentTotals } from "@/lib/pricing";
 import { canWrite, requireUser } from "@/lib/rbac";
 
 import {
+  addPhase,
   assignCrew,
   assignEquipment,
+  deletePhase,
   removeCrew,
   removeEquipment,
   transitionJob,
   updateJobDetails,
+  updatePhase,
 } from "../actions";
 import {
   CREW_ROLES,
   EQUIPMENT_HOLDING_JOB_STATUSES,
   OPEN_JOB_STATUSES,
+  arePhasesEditable,
   assignmentWindow,
   certWarning,
   crewConflicts,
@@ -45,6 +56,7 @@ export default async function JobDetailPage({ params }: { params: { id: string }
       customer: true,
       well: true,
       quote: { select: { id: true, number: true } },
+      phases: { orderBy: [{ sortOrder: "asc" }, { startDate: "asc" }] },
       assignments: { include: { user: true }, orderBy: { fromDate: "asc" } },
       equipment: { include: { equipment: true }, orderBy: { fromDate: "asc" } },
       tickets: { include: { lines: true }, orderBy: { ticketDate: "desc" } },
@@ -54,9 +66,17 @@ export default async function JobDetailPage({ params }: { params: { id: string }
   if (!job) notFound();
 
   const editable = isJobEditable(job.status);
+  const phasesEditable = arePhasesEditable(job.status);
   const window = jobWindow(job);
   const transitions = transitionsFor(job.status);
   const currency = job.customer.currency;
+
+  // Phases: end dates are inclusive last days, so a 1-day phase counts as 1.
+  const phaseRows = job.phases.map((p) => ({
+    ...p,
+    days: differenceInCalendarDays(p.endDate, p.startDate) + 1,
+  }));
+  const totalCrewDays = phaseRows.reduce((sum, p) => sum + p.days * p.crewSize, 0);
 
   // Crew picker pool: active users in dispatchable roles, not already on this
   // job, with their assignments on other open jobs (for double-booking warnings).
@@ -311,6 +331,138 @@ export default async function JobDetailPage({ params }: { params: { id: string }
             </form>
           </details>
         )}
+
+        {/* Phases — Gantt segments & crew demand (end dates inclusive) */}
+        <section className="card">
+          <div className="flex items-center justify-between border-b border-ink-100 px-5 py-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-500">
+              Phases
+            </h2>
+            <span className="text-xs text-ink-400">
+              {phaseRows.length} phase{phaseRows.length === 1 ? "" : "s"} ·{" "}
+              {totalCrewDays} crew-day{totalCrewDays === 1 ? "" : "s"} planned
+            </span>
+          </div>
+
+          {phaseRows.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-ink-400">
+              No phases planned yet.
+              {writer && phasesEditable
+                ? " Add phases below to drive the dispatch Gantt and the crew forecast."
+                : ""}
+            </p>
+          ) : (
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th>Phase</th>
+                  <th>Start</th>
+                  <th>End (incl.)</th>
+                  <th className="text-right">Days</th>
+                  <th className="text-right">Crew</th>
+                  <th className="text-right">Crew-days</th>
+                  <th>Notes</th>
+                  {writer && phasesEditable && <th />}
+                </tr>
+              </thead>
+              <tbody>
+                {phaseRows.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <span className="inline-flex items-center gap-2 font-medium text-ink-900">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: PHASE_COLORS[p.name] ?? PHASE_FALLBACK_COLOR,
+                          }}
+                        />
+                        {p.name}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap">{fmtDate(p.startDate)}</td>
+                    <td className="whitespace-nowrap">{fmtDate(p.endDate)}</td>
+                    <td className="text-right">{p.days}</td>
+                    <td className="text-right">{p.crewSize}</td>
+                    <td className="text-right">{p.days * p.crewSize}</td>
+                    <td className="max-w-[14rem] truncate text-ink-500" title={p.notes ?? undefined}>
+                      {p.notes || "—"}
+                    </td>
+                    {writer && phasesEditable && (
+                      <td className="text-right">
+                        <form action={deletePhase}>
+                          <input type="hidden" name="phaseId" value={p.id} />
+                          <ConfirmButton
+                            message={`Delete phase "${p.name}" from ${job.number}?`}
+                            className="text-xs font-medium text-brand-600 hover:underline"
+                          >
+                            Delete
+                          </ConfirmButton>
+                        </form>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {writer && phasesEditable && phaseRows.length > 0 && (
+            <div className="border-t border-ink-100">
+              {phaseRows.map((p) => (
+                <details key={p.id} className="border-b border-ink-100 last:border-b-0">
+                  <summary className="cursor-pointer px-5 py-2 text-xs font-medium text-brand-600">
+                    Edit {p.name} · {fmtDate(p.startDate)} → {fmtDate(p.endDate)}
+                  </summary>
+                  <form
+                    action={updatePhase}
+                    className="grid gap-3 bg-ink-50/50 p-5 sm:grid-cols-2 lg:grid-cols-6"
+                  >
+                    <input type="hidden" name="phaseId" value={p.id} />
+                    <PhaseFields
+                      idPrefix={`phase-${p.id}`}
+                      defaults={{
+                        name: p.name,
+                        start: dateInputValue(p.startDate),
+                        end: dateInputValue(p.endDate),
+                        crewSize: p.crewSize,
+                        notes: p.notes ?? "",
+                      }}
+                    />
+                    <div className="self-end">
+                      <button type="submit" className="btn-secondary w-full">
+                        Save phase
+                      </button>
+                    </div>
+                  </form>
+                </details>
+              ))}
+            </div>
+          )}
+
+          {writer && phasesEditable && (
+            <form
+              action={addPhase}
+              className="grid gap-3 border-t border-ink-100 bg-ink-50/50 p-5 sm:grid-cols-2 lg:grid-cols-6"
+            >
+              <input type="hidden" name="jobId" value={job.id} />
+              <PhaseFields
+                idPrefix="phase-new"
+                defaults={{
+                  name: "",
+                  start: dateInputValue(job.scheduledStart),
+                  end: dateInputValue(job.scheduledEnd),
+                  crewSize: 0,
+                  notes: "",
+                }}
+              />
+              <div className="self-end">
+                <button type="submit" className="btn-secondary w-full">
+                  Add phase
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
 
         {/* Crew */}
         <section className="card">
@@ -718,6 +870,107 @@ export default async function JobDetailPage({ params }: { params: { id: string }
             )}
           </section>
         </div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Shared inputs for the add/edit phase forms. The phase name is a preset
+ * select (PHASE_TYPES) with a free-text fallback: pick "Custom…" and type a
+ * name. The server action uses the select when set, otherwise the text field.
+ */
+function PhaseFields({
+  idPrefix,
+  defaults,
+}: {
+  idPrefix: string;
+  defaults: { name: string; start: string; end: string; crewSize: number; notes: string };
+}) {
+  const isPreset = (PHASE_TYPES as readonly string[]).includes(defaults.name);
+  return (
+    <>
+      <div>
+        <label className="label" htmlFor={`${idPrefix}-type`}>
+          Phase *
+        </label>
+        <select
+          id={`${idPrefix}-type`}
+          name="phaseType"
+          className="input"
+          defaultValue={isPreset ? defaults.name : ""}
+        >
+          <option value="">Custom…</option>
+          {PHASE_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="label" htmlFor={`${idPrefix}-custom`}>
+          Custom name
+        </label>
+        <input
+          id={`${idPrefix}-custom`}
+          name="customName"
+          className="input"
+          placeholder="If Custom… selected"
+          defaultValue={isPreset ? "" : defaults.name}
+        />
+      </div>
+      <div>
+        <label className="label" htmlFor={`${idPrefix}-start`}>
+          Start *
+        </label>
+        <input
+          id={`${idPrefix}-start`}
+          name="startDate"
+          type="date"
+          required
+          className="input"
+          defaultValue={defaults.start}
+        />
+      </div>
+      <div>
+        <label className="label" htmlFor={`${idPrefix}-end`}>
+          End (incl.) *
+        </label>
+        <input
+          id={`${idPrefix}-end`}
+          name="endDate"
+          type="date"
+          required
+          className="input"
+          defaultValue={defaults.end}
+        />
+      </div>
+      <div>
+        <label className="label" htmlFor={`${idPrefix}-crew`}>
+          Crew size
+        </label>
+        <input
+          id={`${idPrefix}-crew`}
+          name="crewSize"
+          type="number"
+          min={0}
+          max={50}
+          className="input"
+          defaultValue={defaults.crewSize}
+        />
+      </div>
+      <div className="sm:col-span-2 lg:col-span-6">
+        <label className="label" htmlFor={`${idPrefix}-notes`}>
+          Notes
+        </label>
+        <input
+          id={`${idPrefix}-notes`}
+          name="notes"
+          className="input"
+          placeholder="e.g. night shift cover, client witness required…"
+          defaultValue={defaults.notes}
+        />
       </div>
     </>
   );

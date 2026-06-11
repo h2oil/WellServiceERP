@@ -7,7 +7,7 @@ import { z } from "zod";
 import { logActivity } from "@/lib/activity";
 import { JOB_PRIORITIES, SERVICE_TYPES } from "@/lib/constants";
 import { prisma } from "@/lib/db";
-import { fmtStatus } from "@/lib/format";
+import { fmtDate, fmtStatus } from "@/lib/format";
 import { nextNumber } from "@/lib/numbering";
 import { requireWrite } from "@/lib/rbac";
 import {
@@ -17,6 +17,7 @@ import {
   JOB_STATUS,
   JOB_TRANSITIONS,
   TRANSITION_ACTIONS,
+  arePhasesEditable,
   equipmentBlockReason,
   isJobEditable,
   type DateWindow,
@@ -431,6 +432,169 @@ export async function removeEquipment(formData: FormData) {
 
   revalidatePath("/dispatch");
   revalidatePath(`/dispatch/${link.jobId}`);
+}
+
+// ---------------------------------------------------------------------------
+// Job phases (Gantt segments + crew demand). End dates are INCLUSIVE last
+// days; editable unless the job is CLOSED or CANCELLED.
+// ---------------------------------------------------------------------------
+
+const requiredDate = z
+  .string()
+  .min(1, "Date is required")
+  .transform((v) => new Date(v))
+  .refine((d) => !Number.isNaN(d.getTime()), { message: "Invalid date" });
+
+const phaseFieldsSchema = z
+  .object({
+    name: z.string().min(1, "Phase name is required").max(60, "Phase name is too long"),
+    startDate: requiredDate,
+    endDate: requiredDate,
+    crewSize: z.coerce
+      .number()
+      .int("Crew size must be a whole number")
+      .min(0, "Crew size cannot be negative")
+      .max(50, "Crew size cannot exceed 50"),
+    notes: z.string(),
+  })
+  .refine((d) => d.endDate >= d.startDate, {
+    message: "Phase end must be on or after phase start",
+  });
+
+/** Phase forms submit a preset select (phaseType) plus a free-text fallback. */
+function phaseFormInput(formData: FormData) {
+  return {
+    name: str(formData, "phaseType") || str(formData, "customName"),
+    startDate: str(formData, "startDate"),
+    endDate: str(formData, "endDate"),
+    crewSize: str(formData, "crewSize") || "0",
+    notes: str(formData, "notes"),
+  };
+}
+
+async function requirePhaseEditableJob(jobId: string) {
+  if (!jobId) throw new Error("Missing job");
+  const job = await prisma.job.findUnique({ where: { id: jobId } });
+  if (!job) throw new Error("Job not found");
+  if (!arePhasesEditable(job.status)) {
+    throw new Error(`Phases cannot be changed on a ${fmtStatus(job.status)} job`);
+  }
+  return job;
+}
+
+export async function addPhase(formData: FormData) {
+  const session = await requireWrite("dispatch");
+
+  const parsed = phaseFieldsSchema.safeParse(phaseFormInput(formData));
+  if (!parsed.success) throw new Error(firstError(parsed.error));
+  const data = parsed.data;
+
+  const job = await requirePhaseEditableJob(str(formData, "jobId"));
+
+  const maxSort = await prisma.jobPhase.aggregate({
+    where: { jobId: job.id },
+    _max: { sortOrder: true },
+  });
+
+  await prisma.jobPhase.create({
+    data: {
+      jobId: job.id,
+      name: data.name,
+      startDate: data.startDate,
+      endDate: data.endDate,
+      crewSize: data.crewSize,
+      sortOrder: (maxSort._max.sortOrder ?? 0) + 1,
+      notes: data.notes || null,
+    },
+  });
+
+  await logActivity({
+    entityType: "Job",
+    entityId: job.id,
+    action: "PHASE_ADDED",
+    detail: `${job.number}: phase "${data.name}" ${fmtDate(data.startDate)} → ${fmtDate(
+      data.endDate
+    )}, crew ${data.crewSize}`,
+    userId: session.user.id,
+  });
+
+  revalidatePath("/dispatch");
+  revalidatePath(`/dispatch/${job.id}`);
+}
+
+export async function updatePhase(formData: FormData) {
+  const session = await requireWrite("dispatch");
+
+  const phaseId = str(formData, "phaseId");
+  if (!phaseId) throw new Error("Missing phase");
+
+  const parsed = phaseFieldsSchema.safeParse(phaseFormInput(formData));
+  if (!parsed.success) throw new Error(firstError(parsed.error));
+  const data = parsed.data;
+
+  const phase = await prisma.jobPhase.findUnique({
+    where: { id: phaseId },
+    include: { job: true },
+  });
+  if (!phase) throw new Error("Phase not found");
+  if (!arePhasesEditable(phase.job.status)) {
+    throw new Error(`Phases cannot be changed on a ${fmtStatus(phase.job.status)} job`);
+  }
+
+  await prisma.jobPhase.update({
+    where: { id: phase.id },
+    data: {
+      name: data.name,
+      startDate: data.startDate,
+      endDate: data.endDate,
+      crewSize: data.crewSize,
+      notes: data.notes || null,
+    },
+  });
+
+  await logActivity({
+    entityType: "Job",
+    entityId: phase.jobId,
+    action: "PHASE_UPDATED",
+    detail: `${phase.job.number}: phase "${data.name}" ${fmtDate(data.startDate)} → ${fmtDate(
+      data.endDate
+    )}, crew ${data.crewSize}`,
+    userId: session.user.id,
+  });
+
+  revalidatePath("/dispatch");
+  revalidatePath(`/dispatch/${phase.jobId}`);
+}
+
+export async function deletePhase(formData: FormData) {
+  const session = await requireWrite("dispatch");
+
+  const phaseId = str(formData, "phaseId");
+  if (!phaseId) throw new Error("Missing phase");
+
+  const phase = await prisma.jobPhase.findUnique({
+    where: { id: phaseId },
+    include: { job: true },
+  });
+  if (!phase) throw new Error("Phase not found");
+  if (!arePhasesEditable(phase.job.status)) {
+    throw new Error(`Phases cannot be changed on a ${fmtStatus(phase.job.status)} job`);
+  }
+
+  await prisma.jobPhase.delete({ where: { id: phase.id } });
+
+  await logActivity({
+    entityType: "Job",
+    entityId: phase.jobId,
+    action: "PHASE_REMOVED",
+    detail: `${phase.job.number}: phase "${phase.name}" removed (${fmtDate(
+      phase.startDate
+    )} → ${fmtDate(phase.endDate)})`,
+    userId: session.user.id,
+  });
+
+  revalidatePath("/dispatch");
+  revalidatePath(`/dispatch/${phase.jobId}`);
 }
 
 // ---------------------------------------------------------------------------
