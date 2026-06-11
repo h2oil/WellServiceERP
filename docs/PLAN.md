@@ -78,6 +78,15 @@ repairs, maintenance) and **reporting** (revenue, utilization, pipeline, receiva
       receivables aging
 - [x] **Admin**: user & role management
 
+### Phase 2.5 — Planning & forecasting ✅
+- [x] Zoomable, groupable Gantt schedule board (day/week/month scales,
+      phase-segmented bars, per-job show/hide, collapsible customer groups)
+- [x] Job activity phases with daily crew sizes (drive Gantt + forecast)
+- [x] Resources view: personnel & equipment lanes — who is where, conflicts,
+      availability underlay
+- [x] Manpower forecast: daily demand vs availability, shortfall detection,
+      weekly availability matrix, availability window management
+
 ### Phase 3 — Hardening & extensions (backlog)
 - [ ] File attachments (photos on tickets, certificates on equipment)
 - [ ] Customer portal (ticket/invoice self-service approval)

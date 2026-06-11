@@ -16,8 +16,10 @@ Customer ─┬─< Contact
           ├─< Quote ──< QuoteLine >── CatalogItem
           ├─< Job ──┬─< JobAssignment >── User
           │         ├─< JobEquipment >── Equipment
+          │         ├─< JobPhase (activity phases + daily crew size)
           │         └─< Ticket ─┬─< TicketLine >── CatalogItem
           │                     └─< WellTestReading
+User ──< AvailabilityWindow (rotation/availability periods)
           └─< Invoice ─┬─< InvoiceLine ──(provenance)── Ticket
                        └─< Payment
 
@@ -37,6 +39,10 @@ ActivityLog (polymorphic audit feed)
 - **Well test readings** hang off the field ticket (the daily data sheet), keyed by
   timestamp — choke size, WHP/WHT, separator P/T, oil/gas/water rates, GOR, BS&W,
   sand, H2S/CO2.
+- **Manpower planning**: `JobPhase` date ranges are inclusive and carry a daily
+  `crewSize` (demand); `AvailabilityWindow` marks when a person can deploy
+  (supply). The forecast derives needed/available/shortfall per day from these —
+  nothing is denormalized.
 - **Documents** (quote/job/ticket/invoice) get year-scoped sequential numbers:
   `QT-2026-0001`, `JOB-2026-0001`, `FT-2026-0001`, `INV-2026-0001`.
 - **SQLite-portable**: no native enums or Decimal; statuses validated by Zod against

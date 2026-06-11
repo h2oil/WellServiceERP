@@ -41,8 +41,24 @@ where noted, and respect RBAC (see ARCHITECTURE.md).
 
 ## 4. Dispatch (`/dispatch`)
 
-- Job list + **schedule board** (jobs by date with crew/equipment summary, status and
-  priority colors).
+- Four views: **Board** (Gantt), **List**, **Resources**, **Forecast**.
+- **Schedule board (Gantt)**: zoomable time scale (day / week / month) with
+  adjustable window and prev/next/today navigation (URL-addressable);
+  **phase-segmented job bars** (rig up, operate, frac, well test… colored per
+  `PHASE_TYPES`); group-by customer/status with collapsible groups (collapsed
+  groups condense to a single stacked lane); per-job show/hide toggles
+  (persisted locally); today marker and weekend shading.
+- **Job phases**: each job carries a phase plan (name, inclusive date range,
+  daily crew size) edited on the job page — phases drive both the Gantt
+  segments and the manpower forecast.
+- **Resources view** ("who is where"): timeline lanes per person — availability
+  windows as underlay, job assignment bars on top, double-booking conflicts
+  highlighted — and per equipment unit; daily available vs assigned totals.
+- **Manpower forecast** (`/dispatch/forecast`): daily crew demand from job
+  phases (stacked by customer) vs personnel supply from availability windows;
+  shortfall strip (surplus/exact/understaffed per day), campaign schedule
+  table, weekly availability matrix per person, availability management and
+  CSV export. Horizon selectable (30–180 days).
 - Job detail: schedule (planned vs actual), location, PO/AFE/cost-center references,
   description; **crew assignment** (role on job, date range) and **equipment
   assignment** (date range) pickers.
