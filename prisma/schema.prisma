@@ -30,16 +30,31 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  accounts          Account[]
-  sessions          Session[]
-  quotesCreated     Quote[]            @relation("QuoteCreatedBy")
-  quotesApproved    Quote[]            @relation("QuoteApprovedBy")
-  jobAssignments    JobAssignment[]
-  ticketsCreated    Ticket[]           @relation("TicketCreatedBy")
-  ticketsApproved   Ticket[]           @relation("TicketApprovedBy")
-  invoicesCreated   Invoice[]          @relation("InvoiceCreatedBy")
-  equipmentServices EquipmentService[]
-  activityLogs      ActivityLog[]
+  accounts            Account[]
+  sessions            Session[]
+  quotesCreated       Quote[]              @relation("QuoteCreatedBy")
+  quotesApproved      Quote[]              @relation("QuoteApprovedBy")
+  jobAssignments      JobAssignment[]
+  ticketsCreated      Ticket[]             @relation("TicketCreatedBy")
+  ticketsApproved     Ticket[]             @relation("TicketApprovedBy")
+  invoicesCreated     Invoice[]            @relation("InvoiceCreatedBy")
+  equipmentServices   EquipmentService[]
+  activityLogs        ActivityLog[]
+  availabilityWindows AvailabilityWindow[]
+}
+
+// Period when a person is available for field deployment (rotation on,
+// in-country, etc.). Supply side of the personnel forecast.
+model AvailabilityWindow {
+  id       String   @id @default(cuid())
+  userId   String
+  fromDate DateTime
+  toDate   DateTime
+  note     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, fromDate])
 }
 
 model Account {
@@ -274,8 +289,27 @@ model Job {
   quote       Quote?          @relation(fields: [quoteId], references: [id])
   assignments JobAssignment[]
   equipment   JobEquipment[]
+  phases      JobPhase[]
   tickets     Ticket[]
   invoices    Invoice[]
+}
+
+// Planned activity phase within a job (Rig Up, Operate, Well Test, Frac, …).
+// Drives the dispatch Gantt segments and the personnel demand forecast
+// (crewSize = headcount required per day during the phase).
+model JobPhase {
+  id        String   @id @default(cuid())
+  jobId     String
+  name      String // see PHASE_TYPES (free text allowed)
+  startDate DateTime
+  endDate   DateTime
+  crewSize  Int      @default(0)
+  sortOrder Int      @default(0)
+  notes     String?
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, startDate])
 }
 
 model JobAssignment {

@@ -30,7 +30,9 @@ async function main() {
   await prisma.ticket.deleteMany();
   await prisma.jobEquipment.deleteMany();
   await prisma.jobAssignment.deleteMany();
+  await prisma.jobPhase.deleteMany();
   await prisma.job.deleteMany();
+  await prisma.availabilityWindow.deleteMany();
   await prisma.quoteLine.deleteMany();
   await prisma.quote.deleteMany();
   await prisma.priceBookItem.deleteMany();
@@ -637,6 +639,12 @@ async function main() {
           { equipmentId: daq01.id, fromDate: days(-5), toDate: days(9) },
         ],
       },
+      phases: {
+        create: [
+          { name: "Rig Up", startDate: days(-5), endDate: days(-4), crewSize: 6, sortOrder: 1 },
+          { name: "Well Test", startDate: days(-4), endDate: days(9), crewSize: 6, sortOrder: 2, notes: "Clean-up, 4-step main flow, PBU, sampling" },
+        ],
+      },
     },
   });
 
@@ -683,7 +691,193 @@ async function main() {
           { equipmentId: lab01.id, fromDate: days(12), toDate: days(26) },
         ],
       },
+      phases: {
+        create: [
+          { name: "Rig Up", startDate: days(12), endDate: days(13), crewSize: 4, sortOrder: 1 },
+          { name: "Flowback", startDate: days(14), endDate: days(25), crewSize: 4, sortOrder: 2 },
+          { name: "Rig Down", startDate: days(26), endDate: days(26), crewSize: 4, sortOrder: 3 },
+        ],
+      },
     },
+  });
+
+  // --- Israel campaign: Givot & Zion (planner-derived) -----------------------
+  // Absolute dates mirror the 2026 manpower planner: phases drive the dispatch
+  // Gantt and the personnel demand forecast; availability windows drive supply.
+  const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
+
+  const givot = await prisma.customer.create({
+    data: {
+      code: "GIVOT",
+      name: "Givot Oil & Gas",
+      currency: "USD",
+      country: "Israel",
+      taxTreatment: "OUTSIDE_SCOPE",
+      taxRatePct: 0,
+      paymentTermsDays: 45,
+      notes: "Israel onshore operator — UBD support and well testing, Meged field.",
+      wells: {
+        create: [
+          { name: "Meged 6", field: "Meged", type: "ONSHORE", country: "Israel" },
+          { name: "Meged 5", field: "Meged", type: "ONSHORE", country: "Israel" },
+        ],
+      },
+    },
+    include: { wells: true },
+  });
+
+  const zion = await prisma.customer.create({
+    data: {
+      code: "ZION",
+      name: "Zion Oil & Gas",
+      currency: "USD",
+      country: "Israel",
+      taxTreatment: "OUTSIDE_SCOPE",
+      taxRatePct: 0,
+      paymentTermsDays: 30,
+      notes: "Israel onshore operator — frac support and well test scope.",
+      wells: {
+        create: [{ name: "Zion-1", field: "Jezreel Valley", type: "ONSHORE", country: "Israel" }],
+      },
+    },
+    include: { wells: true },
+  });
+
+  const jobGivotUbd = await prisma.job.create({
+    data: {
+      number: `JOB-${YEAR}-0004`,
+      customerId: givot.id,
+      wellId: givot.wells[0].id,
+      title: "UBD Support Campaign — Meged 6 & Meged 5",
+      serviceType: "Surface Well Testing",
+      status: "PLANNED",
+      priority: "HIGH",
+      scheduledStart: d("2026-07-28"),
+      scheduledEnd: d("2026-10-26"),
+      location: "Meged field, Israel",
+      description:
+        "Underbalanced drilling support: surface package, flow monitoring and data acquisition across Meged 6 then Meged 5.",
+      phases: {
+        create: [
+          { name: "Rig Up", startDate: d("2026-07-28"), endDate: d("2026-08-01"), crewSize: 6, sortOrder: 1, notes: "Meged 6" },
+          { name: "Drilling Support", startDate: d("2026-08-02"), endDate: d("2026-08-31"), crewSize: 6, sortOrder: 2, notes: "Meged 6 — UBD operations" },
+          { name: "Rig Down", startDate: d("2026-09-01"), endDate: d("2026-09-03"), crewSize: 6, sortOrder: 3, notes: "Meged 6" },
+          { name: "Move", startDate: d("2026-09-04"), endDate: d("2026-09-04"), crewSize: 6, sortOrder: 4, notes: "Pad move to Meged 5" },
+          { name: "Rig Up", startDate: d("2026-09-05"), endDate: d("2026-09-09"), crewSize: 6, sortOrder: 5, notes: "Meged 5" },
+          { name: "Drilling Support", startDate: d("2026-09-10"), endDate: d("2026-10-23"), crewSize: 6, sortOrder: 6, notes: "Meged 5 — UBD operations" },
+          { name: "Rig Down", startDate: d("2026-10-24"), endDate: d("2026-10-26"), crewSize: 6, sortOrder: 7, notes: "Meged 5" },
+        ],
+      },
+    },
+  });
+
+  const jobGivotWt = await prisma.job.create({
+    data: {
+      number: `JOB-${YEAR}-0005`,
+      customerId: givot.id,
+      wellId: givot.wells[0].id,
+      title: "Surface Well Testing — Meged Campaign",
+      serviceType: "Surface Well Testing",
+      status: "PLANNED",
+      priority: "NORMAL",
+      scheduledStart: d("2026-09-01"),
+      scheduledEnd: d("2026-11-06"),
+      location: "Meged field, Israel",
+      description: "Post-drilling surface well tests on Meged 6 and Meged 5.",
+      phases: {
+        create: [
+          { name: "Well Test", startDate: d("2026-09-01"), endDate: d("2026-09-14"), crewSize: 2, sortOrder: 1, notes: "Meged 6" },
+          { name: "Well Test", startDate: d("2026-10-24"), endDate: d("2026-11-06"), crewSize: 2, sortOrder: 2, notes: "Meged 5" },
+        ],
+      },
+    },
+  });
+
+  const jobZion = await prisma.job.create({
+    data: {
+      number: `JOB-${YEAR}-0006`,
+      customerId: zion.id,
+      wellId: zion.wells[0].id,
+      title: "Frac Support & Well Test — Zion-1",
+      serviceType: "Stimulation",
+      status: "PLANNED",
+      priority: "NORMAL",
+      scheduledStart: d("2026-09-15"),
+      scheduledEnd: d("2026-10-08"),
+      location: "Jezreel Valley, Israel",
+      description: "Frac support spread and post-frac well test.",
+      phases: {
+        create: [
+          { name: "Rig Up", startDate: d("2026-09-15"), endDate: d("2026-09-19"), crewSize: 6, sortOrder: 1 },
+          { name: "Frac", startDate: d("2026-09-20"), endDate: d("2026-10-05"), crewSize: 6, sortOrder: 2 },
+          { name: "Well Test", startDate: d("2026-10-06"), endDate: d("2026-10-08"), crewSize: 6, sortOrder: 3 },
+        ],
+      },
+    },
+  });
+
+  // Field crew roster + availability windows (rotations) from the planner.
+  const crewDefs: {
+    name: string;
+    email: string;
+    title: string;
+    role?: string;
+    windows: [string, string][];
+  }[] = [
+    { name: "Liam Ball", email: "liam.ball@h2oil.co.uk", title: "Operations Co-Ordinator", role: "DISPATCHER", windows: [["2026-06-03", "2026-07-13"], ["2026-07-27", "2026-10-09"], ["2026-10-20", "2026-11-09"]] },
+    { name: "Paul White", email: "paul.white@h2oil.co.uk", title: "Senior Supervisor", windows: [["2026-06-22", "2026-07-03"], ["2026-07-27", "2026-11-09"]] },
+    { name: "Martin Grant", email: "martin.grant@h2oil.co.uk", title: "Senior Supervisor", windows: [] },
+    { name: "Ovi Fericou", email: "ovi.fericou@h2oil.co.uk", title: "Senior Supervisor", windows: [["2026-08-31", "2026-11-09"]] },
+    { name: "Ollie Beare", email: "ollie.beare@h2oil.co.uk", title: "Senior Supervisor", windows: [["2026-08-01", "2026-11-09"]] },
+    { name: "John Lindsey", email: "john.lindsey@h2oil.co.uk", title: "Supervisor", windows: [["2026-09-14", "2026-10-09"]] },
+    { name: "Michael White", email: "michael.white@h2oil.co.uk", title: "Senior Supervisor", windows: [] },
+    { name: "Phil Ryan", email: "phil.ryan@h2oil.co.uk", title: "Supervisor", windows: [["2026-06-22", "2026-07-03"], ["2026-07-27", "2026-10-26"]] },
+    { name: "Milo", email: "milo@h2oil.co.uk", title: "DAQ Operator", windows: [["2026-07-27", "2026-10-26"]] },
+    { name: "Theo Tufa", email: "theo.tufa@h2oil.co.uk", title: "DAQ Operator", windows: [["2026-06-22", "2026-06-26"], ["2026-06-29", "2026-07-03"], ["2026-07-06", "2026-07-10"], ["2026-07-13", "2026-07-17"], ["2026-07-27", "2026-10-26"]] },
+    { name: "Cristinel Subasu", email: "cristinel.subasu@h2oil.co.uk", title: "DAQ Operator", windows: [["2026-09-14", "2026-10-09"]] },
+    { name: "Ryan Milne", email: "ryan.milne@h2oil.co.uk", title: "DAQ Operator", windows: [["2026-09-14", "2026-10-09"]] },
+    { name: "Peter Both", email: "peter.both@h2oil.co.uk", title: "Senior Operator", windows: [["2026-09-14", "2026-10-09"]] },
+    { name: "Alexandru Focsaneanu", email: "alexandru.focsaneanu@h2oil.co.uk", title: "Operator", windows: [["2026-09-01", "2026-10-09"]] },
+    { name: "Mihai Rosu", email: "mihai.rosu@h2oil.co.uk", title: "Yard Technician", windows: [["2026-06-22", "2026-06-26"], ["2026-06-29", "2026-07-03"], ["2026-07-06", "2026-07-10"], ["2026-07-13", "2026-07-17"]] },
+  ];
+
+  const crew: Record<string, { id: string }> = {};
+  for (const def of crewDefs) {
+    crew[def.name] = await prisma.user.create({
+      data: {
+        name: def.name,
+        email: def.email,
+        role: def.role ?? "FIELD_TECH",
+        jobTitle: def.title,
+        passwordHash: password,
+        availabilityWindows: {
+          create: def.windows.map(([from, to]) => ({
+            fromDate: d(from),
+            toDate: d(to),
+            note: "Rotation on",
+          })),
+        },
+      },
+    });
+  }
+
+  // Crew assignments mirroring the planner (Zion deliberately part-staffed and
+  // the Meged 5 well test unassigned, so the forecast shows real shortfalls).
+  await prisma.jobAssignment.createMany({
+    data: [
+      { jobId: jobGivotUbd.id, userId: crew["Liam Ball"].id, roleOnJob: "Co-Ordinator", fromDate: d("2026-07-28"), toDate: d("2026-10-09") },
+      { jobId: jobGivotUbd.id, userId: crew["Paul White"].id, roleOnJob: "Senior Supervisor", fromDate: d("2026-07-28"), toDate: d("2026-10-26") },
+      { jobId: jobGivotUbd.id, userId: crew["Phil Ryan"].id, roleOnJob: "Supervisor", fromDate: d("2026-07-28"), toDate: d("2026-10-26") },
+      { jobId: jobGivotUbd.id, userId: crew["Milo"].id, roleOnJob: "DAQ Operator", fromDate: d("2026-07-28"), toDate: d("2026-10-26") },
+      { jobId: jobGivotUbd.id, userId: crew["Theo Tufa"].id, roleOnJob: "DAQ Operator", fromDate: d("2026-07-28"), toDate: d("2026-10-26") },
+      { jobId: jobGivotUbd.id, userId: crew["Ollie Beare"].id, roleOnJob: "Senior Supervisor", fromDate: d("2026-08-01"), toDate: d("2026-10-26") },
+      { jobId: jobGivotUbd.id, userId: crew["Ovi Fericou"].id, roleOnJob: "Senior Supervisor", fromDate: d("2026-08-31"), toDate: d("2026-10-26") },
+      { jobId: jobGivotWt.id, userId: crew["Alexandru Focsaneanu"].id, roleOnJob: "Operator", fromDate: d("2026-09-01"), toDate: d("2026-09-14") },
+      { jobId: jobZion.id, userId: crew["John Lindsey"].id, roleOnJob: "Supervisor", fromDate: d("2026-09-15"), toDate: d("2026-10-08") },
+      { jobId: jobZion.id, userId: crew["Cristinel Subasu"].id, roleOnJob: "DAQ Operator", fromDate: d("2026-09-15"), toDate: d("2026-10-08") },
+      { jobId: jobZion.id, userId: crew["Ryan Milne"].id, roleOnJob: "DAQ Operator", fromDate: d("2026-09-15"), toDate: d("2026-10-08") },
+      { jobId: jobZion.id, userId: crew["Peter Both"].id, roleOnJob: "Senior Operator", fromDate: d("2026-09-15"), toDate: d("2026-10-08") },
+    ],
   });
 
   // --- Tickets ---------------------------------------------------------------

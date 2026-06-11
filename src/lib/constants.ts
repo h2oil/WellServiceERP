@@ -106,6 +106,43 @@ export const JOB_STATUSES = [
   "CANCELLED",
 ] as const;
 export const JOB_PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
+
+// Activity phases within a job (Gantt segments + crew demand forecasting).
+export const PHASE_TYPES = [
+  "Mobilization",
+  "Transit",
+  "Rig Up",
+  "Operate",
+  "Drilling Support",
+  "Well Test",
+  "Frac",
+  "Flowback",
+  "Rig Down",
+  "Move",
+  "Demobilization",
+  "Standby",
+  "Yard",
+  "Other",
+] as const;
+
+// Stable hex colors per phase for Gantt bars and forecast charts.
+export const PHASE_COLORS: Record<string, string> = {
+  Mobilization: "#0ea5e9",
+  Transit: "#38bdf8",
+  "Rig Up": "#f59e0b",
+  Operate: "#16a34a",
+  "Drilling Support": "#15803d",
+  "Well Test": "#dc2626",
+  Frac: "#9333ea",
+  Flowback: "#db2777",
+  "Rig Down": "#d97706",
+  Move: "#64748b",
+  Demobilization: "#0891b2",
+  Standby: "#a8a29e",
+  Yard: "#94a3b8",
+  Other: "#6b7280",
+};
+export const PHASE_FALLBACK_COLOR = "#6b7280";
 export const TICKET_STATUSES = [
   "DRAFT",
   "SUBMITTED",
